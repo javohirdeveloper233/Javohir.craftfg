@@ -1,0 +1,203 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D AUTO DRIVE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080d14;color:white;font-family:Arial}
+header{padding:18px 25px;background:#111b29;font-size:22px;font-weight:bold}
+main{max-width:1100px;margin:auto;padding:20px}
+#game{height:540px;background:#182536;border-radius:15px;overflow:hidden;position:relative}
+canvas{display:block;width:100%;height:100%}
+.info{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:15px 0}
+button{background:#1688e8;color:white;border:0;padding:13px 20px;border-radius:8px;cursor:pointer}
+#help{color:#aab7c8;line-height:1.8}
+</style>
+</head>
+<body>
+<header>3D AUTO DRIVE</header>
+<main>
+  <div class="info">
+    <strong id="speed">Tezlik: 0 km/h</strong>
+    <button onclick="resetCar()">Mashina joyiga qaytsin</button>
+  </div>
+  <div id="game"></div>
+  <p id="help">
+    W yoki ↑ — oldinga | S yoki ↓ — orqaga<br>
+    A yoki ← — chapga | D yoki → — o‘ngga<br>
+    Space — tormoz | Sichqoncha — kamerani aylantirish
+  </p>
+</main>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const container=document.getElementById('game');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x91b7d3);
+scene.fog=new THREE.Fog(0x91b7d3,45,130);
+
+const camera=new THREE.PerspectiveCamera(65,container.clientWidth/container.clientHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(container.clientWidth,container.clientHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+container.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x526078,2));
+const sun=new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(-20,40,20);
+scene.add(sun);
+
+const ground=new THREE.Mesh(
+ new THREE.PlaneGeometry(300,300),
+ new THREE.MeshStandardMaterial({color:0x47734a})
+);
+ground.rotation.x=-Math.PI/2;
+ground.position.y=-.12;
+scene.add(ground);
+
+// Yo'l
+const road=new THREE.Mesh(
+ new THREE.PlaneGeometry(12,300),
+ new THREE.MeshStandardMaterial({color:0x30343a})
+);
+road.rotation.x=-Math.PI/2;
+road.position.y=-.08;
+scene.add(road);
+
+for(let z=-140;z<150;z+=12){
+ const line=new THREE.Mesh(
+  new THREE.BoxGeometry(.18,.025,6),
+  new THREE.MeshStandardMaterial({color:0xffffff})
+ );
+ line.position.set(0,-.045,z);
+ scene.add(line);
+}
+
+// Daraxtlar
+for(let i=0;i<45;i++){
+ const z=-140+i*6;
+ for(const x of [-10,10]){
+  const trunk=new THREE.Mesh(
+   new THREE.CylinderGeometry(.2,.3,2),
+   new THREE.MeshStandardMaterial({color:0x725035})
+  );
+  trunk.position.set(x,1,z);
+  scene.add(trunk);
+  const leaves=new THREE.Mesh(
+   new THREE.ConeGeometry(1.5,4,8),
+   new THREE.MeshStandardMaterial({color:0x236b39})
+  );
+  leaves.position.set(x,4,z);
+  scene.add(leaves);
+ }
+}
+
+// Mashina
+const car=new THREE.Group();
+scene.add(car);
+
+const paint=new THREE.MeshStandardMaterial({color:0x1769bd,metalness:.55,roughness:.3});
+const glass=new THREE.MeshStandardMaterial({color:0x172b40,metalness:.3,roughness:.2});
+const black=new THREE.MeshStandardMaterial({color:0x101010});
+const white=new THREE.MeshStandardMaterial({color:0xffffff});
+
+function part(parent,geometry,material,x,y,z){
+ const m=new THREE.Mesh(geometry,material);
+ m.position.set(x,y,z);
+ parent.add(m);
+ return m;
+}
+
+part(car,new THREE.BoxGeometry(2.1,.65,4.2),paint,0,.8,0);
+part(car,new THREE.BoxGeometry(1.8,.75,2.1),paint,0,1.42,-.25);
+part(car,new THREE.BoxGeometry(1.65,.52,1.8),glass,0,1.5,-.3);
+
+for(const x of [-1.08,1.08]){
+ for(const z of [-1.35,1.35]){
+  const wheel=part(car,new THREE.CylinderGeometry(.43,.43,.28,24),black,x,.48,z);
+  wheel.rotation.z=Math.PI/2;
+ }
+}
+for(const x of [-.7,.7]){
+ part(car,new THREE.BoxGeometry(.35,.2,.08),white,x,.88,-2.12);
+ part(car,new THREE.BoxGeometry(.35,.2,.08),new THREE.MeshStandardMaterial({color:0xff2222}),x,.88,2.12);
+}
+car.position.set(0,0,0);
+
+const keys={};
+window.addEventListener('keydown',e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+window.addEventListener('blur',()=>Object.keys(keys).forEach(k=>keys[k]=false));
+
+let speed=0;
+let heading=0;
+let cameraAngle=0;
+let cameraDistance=9;
+let dragging=false,lastX=0;
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+ dragging=true;lastX=e.clientX;
+});
+window.addEventListener('pointerup',()=>dragging=false);
+window.addEventListener('pointermove',e=>{
+ if(!dragging)return;
+ cameraAngle-=(e.clientX-lastX)*.006;
+ lastX=e.clientX;
+});
+renderer.domElement.addEventListener('wheel',e=>{
+ cameraDistance=Math.max(5,Math.min(18,cameraDistance+e.deltaY*.01));
+});
+
+function resetCar(){
+ speed=0;heading=0;car.position.set(0,0,0);
+ car.rotation.y=0;
+}
+
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.04);
+
+ if(keys.w||keys.arrowup)speed+=8*dt;
+ else if(keys.s||keys.arrowdown)speed-=8*dt;
+ else speed*=Math.pow(.985,dt*60);
+
+ if(keys[' '])speed*=Math.pow(.90,dt*60);
+ speed=Math.max(-5,Math.min(22,speed));
+
+ if(Math.abs(speed)>.15){
+  const turn=(keys.a||keys.arrowleft?1:0)-(keys.d||keys.arrowright?1:0);
+  heading+=turn*1.5*dt*Math.sign(speed);
+ }
+ car.rotation.y=heading;
+ car.position.x+=Math.sin(heading)*speed*dt;
+ car.position.z+=Math.cos(heading)*speed*dt;
+
+ const target=new THREE.Vector3(
+  car.position.x+Math.sin(heading+cameraAngle)*cameraDistance,
+  4,
+  car.position.z+Math.cos(heading+cameraAngle)*cameraDistance
+ );
+ camera.position.lerp(target,1-Math.exp(-5*dt));
+ camera.lookAt(car.position.x,1,car.position.z);
+
+ document.getElementById('speed').textContent='Tezlik: '+Math.round(Math.abs(speed)*5)+' km/h';
+ renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener('resize',()=>{
+ camera.aspect=container.clientWidth/container.clientHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(container.clientWidth,container.clientHeight);
+});
+</script>
+</body>
+</html>
